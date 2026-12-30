@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { mockFetch, loadPagedFixture, splitPages, pagedRoutes, exportAll } from './helpers.mjs'
-import { toIso, latestIso, modelId } from '../src/Metadata.js'
+import { toIso, latestIso, modelId, turnMetaBlock } from '../src/Metadata.js'
 
 const gpt = (mutate) => async (dom) => {
 	const full = loadPagedFixture()
@@ -27,7 +27,7 @@ test('toIso / latestIso / modelId normalize and reject bad input', () => {
 	assert.equal(modelId({}), null)
 })
 
-test('synthetic fixture: header model, ISO creation times, export time, completion unknown', async () => {
+test('synthetic fixture: header model, ISO creation times, export time, completion omitted', async () => {
 	mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-04T12:00:00.000Z') })
 	let out
 	try {
@@ -36,14 +36,14 @@ test('synthetic fixture: header model, ISO creation times, export time, completi
 		mock.timers.reset()
 	}
 	assert.match(out.md, /\n- Models: test-model-alpha\n- Exported: 2026-10-04T12:00:00\.000Z\n/)
-	// prompt: creation only; response: model, completion unknown, last update separate
+	// prompt: creation only; response: model, no completion time, last update separate
 	assert.match(out.md, /## Human Prompt 1\n\n> Created: 2023-11-14T22:13:20\.125Z\n\nWhich gasket size fits/)
-	assert.match(out.md, /## LLM Response 1\n\n> Created: 2023-11-14T22:13:28\.500Z · Model: test-model-alpha · Completed: unknown · Last updated: 2023-11-14T22:13:35\.750Z\n\n/)
-	assert.match(out.md, /## LLM Response 2\n\n> Created: 2023-11-14T22:15:10\.000Z · Model: test-model-alpha · Completed: unknown · Last updated: 2023-11-15T09:20:00\.250Z\n/)
+	assert.match(out.md, /## LLM Response 1\n\n> Created: 2023-11-14T22:13:28\.500Z · Model: test-model-alpha · Last updated: 2023-11-14T22:13:35\.750Z\n\n/)
+	assert.match(out.md, /## LLM Response 2\n\n> Created: 2023-11-14T22:15:10\.000Z · Model: test-model-alpha · Last updated: 2023-11-15T09:20:00\.250Z\n/)
 	assert.match(out.html, /<li>Models: test-model-alpha<\/li><li>Exported: 2026-10-04T12:00:00\.000Z<\/li>/)
 	assert.match(out.html, /<h2>Human Prompt 1<\/h2>\n<p><em>Created: 2023-11-14T22:13:20\.125Z<\/em><\/p>/)
 	assert.match(out.txt, /Models: test-model-alpha\nExported: 2026-10-04T12:00:00\.000Z\n/)
-	assert.match(out.txt, /Created: 2023-11-14T22:13:28\.500Z · Model: test-model-alpha · Completed: unknown/)
+	assert.match(out.txt, /Created: 2023-11-14T22:13:28\.500Z · Model: test-model-alpha · Last updated: /)
 })
 
 test('models that vary between responses are kept per response and listed in the header', async () => {
@@ -57,7 +57,7 @@ test('models that vary between responses are kept per response and listed in the
 	assert.match(out.md, /## LLM Response 2\n\n> Created: [^\n]* · Model: internal-model-b ·/)
 })
 
-test('missing values are marked unknown; nothing is inferred', async () => {
+test('missing values are omitted per turn and unknown models are stated once', async () => {
 	const out = await exportAll(
 		gpt((full) => {
 			delete full.default_model_slug
@@ -69,8 +69,8 @@ test('missing values are marked unknown; nothing is inferred', async () => {
 		}),
 	)
 	assert.match(out.md, /- Models: unknown\n/)
-	assert.match(out.md, /## Human Prompt 1\n\n> Created: unknown\n/)
-	assert.match(out.md, /> Created: unknown · Model: unknown · Completed: unknown · Last updated: unknown\n/)
+	assert.match(out.md, /## Human Prompt 1\n\nWhich gasket/)
+	assert.equal(out.md.match(/unknown/g).length, 1)
 })
 
 test('conversation default model is shown separately when it differs, never as a response model', async () => {
@@ -114,8 +114,16 @@ test('Claude: per-message timestamps, completion from stop_timestamp, own model 
 	assert.match(out.md, /- Models: claude-own-model\n- Conversation default model: claude-conv-level\n/)
 	assert.match(out.md, /## Human Prompt 1\n\n> Created: 2026-10-01T10:00:00\.000Z\n/)
 	assert.match(out.md, /> Created: 2026-10-01T10:00:05\.000Z · Model: claude-own-model · Completed: 2026-10-01T10:00:40\.500Z · Last updated: 2026-10-01T10:01:00\.000Z\n/)
-	assert.match(out.md, /## Human Prompt 2\n\n> Created: unknown\n/)
-	assert.match(out.md, /## LLM Response 2\n\n> Created: unknown · Model: unknown · Completed: unknown · Last updated: unknown\n/)
+	assert.match(out.md, /## Human Prompt 2\n\nNo metadata\n/)
+	assert.match(out.md, /## LLM Response 2\n\nAnswer without metadata\n/)
+})
+
+test('equal times share one entry, different times stay separate', () => {
+	const line = (completed, updated, models = []) => turnMetaBlock({ role: 'RESPONSE', num: 1, meta: { created: 'T1', completed, updated, models } }, 'txt').trim()
+	assert.equal(line('T1', 'T1'), 'Created / Completed / Last updated: T1')
+	assert.equal(line('T1', 'T1', ['m']), 'Created / Completed / Last updated: T1 · Model: m')
+	assert.equal(line('T2', 'T2', ['m']), 'Created: T1 · Model: m · Completed / Last updated: T2')
+	assert.equal(line('T2', 'T3'), 'Created: T1 · Completed: T2 · Last updated: T3')
 })
 
 test('DOM fallback has no per-turn metadata and states that models are unknown', async () => {

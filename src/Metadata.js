@@ -1,8 +1,9 @@
 /**
  * Message and conversation metadata: original timestamps (ISO 8601, UTC) and
  * recorded model identifiers. Values the payload does not provide stay
- * null and are rendered as "unknown"; nothing is inferred, and internal
- * model identifiers are never translated into public model names.
+ * null: a turn's line omits them, and the document header states unknown
+ * models once. Nothing is inferred, and internal model identifiers are never
+ * translated into public model names.
  */
 import { t } from './I18n.js'
 import { escapeHtml, oneLine } from './Html.js'
@@ -49,20 +50,31 @@ export function unique(values) {
 const unknown = () => t('meta_unknown')
 
 /**
- * Builds the label/value pairs of a turn's metadata line.
+ * Builds the label/value pairs of a turn's metadata line. Values the payload
+ * does not provide are left out, and times that are equal share one entry
+ * ("Created / Completed: ...").
  * @param {ConversationItem} item - The conversation item.
- * @returns {string[][]} Pairs of [label, value]; empty when the item carries no metadata block.
+ * @returns {string[][]} Pairs of [label, value]; empty when nothing is recorded.
  */
 function _turnPairs(item) {
 	const m = item.meta
 	if (!m) return []
-	const pairs = [[t('meta_created'), m.created || unknown()]]
+	const pairs = [[t('meta_created'), m.created]]
 	if (item.role === 'RESPONSE') {
-		pairs.push([t('meta_model'), m.models && m.models.length ? m.models.join(', ') : unknown()])
-		pairs.push([t('meta_completed'), m.completed || unknown()])
-		pairs.push([t('meta_updated'), m.updated || unknown()])
+		pairs.push([t('meta_model'), (m.models || []).join(', ')])
+		pairs.push([t('meta_completed'), m.completed])
+		pairs.push([t('meta_updated'), m.updated])
 	}
-	return pairs
+	const merged = []
+	for (const pair of pairs.filter((p) => p[1])) {
+		const same = merged.find((p) => p[1] === pair[1])
+		if (same) {
+			same[0] += ` / ${pair[0]}`
+		} else {
+			merged.push(pair)
+		}
+	}
+	return merged
 }
 
 /**

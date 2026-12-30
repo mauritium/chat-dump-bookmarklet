@@ -40,7 +40,7 @@ Every format shares the same scaffolding:
 - **Header details** — `Models:` lists the models that wrote the responses, as identifiers recorded by the platform, which can differ from the model names shown in the app. `Conversation default model:` follows when it is not among them, and `Exported:` gives the export time (ISO 8601 UTC).
 - **Export notice** — see [Export notice](#export-notice).
 - **H2** — one per turn: `Human Prompt {n}` / `LLM Response {n}` (localized).
-- **Turn metadata** — in ChatGPT and Claude API exports, a line under each H2: `Created` (original message time, ISO 8601 UTC) for prompts; `Created`, `Model`, `Completed`, and `Last updated` for responses. Missing values read `unknown`. For Claude, `Completed` is when the response finished. ChatGPT records no completion time, so `Completed` reads `unknown` there and `Last updated` shows when the record was last modified.
+- **Turn metadata** — in ChatGPT and Claude API exports, a line under each H2: `Created` (original message time, ISO 8601 UTC) for prompts; `Created`, `Model`, `Completed`, and `Last updated` for responses. Values the platform does not record are left out, and equal times are combined, e.g., `Created / Completed / Last updated: …`. For Claude, `Completed` is when the response finished. ChatGPT records no completion time, and `Last updated` shows when the record was last modified. If no response names its model, as in Claude incognito chats, the header says `Models: unknown`.
 - **Turn content** — headings authored by the LLM are demoted to start at H3 (relative hierarchy preserved, fenced code untouched), so they never collide with the turn scaffolding.
 - **Markers** — one-liners for non-text events: `> [Attachments: ...]`, `> [Artifact: title]` (followed by its source when available), `> [Tool: ...]`.
 
@@ -244,6 +244,7 @@ The dated entries describe changes made in the fork [mauritium/chat-dump-bookmar
 
 - **Claude incognito chats:** these pages have no conversation UUID in the URL (`/new?incognito`), so the API was never queried. The UUID is now taken from the requests the page has made, and the retrieved conversation is used only if it contains the prompts visible on the page.
 - **Claude DOM fallback:** claude.ai changed the markup of responses, so the fallback exported only the prompts. It now recognizes the current response, tool status, and code block elements as well as the older ones.
+- **Turn metadata:** the line under each turn omits values that are not recorded instead of printing `unknown`, and combines equal times into one entry.
 - **Export notice:** a failed Claude API retrieval is reported with its reason instead of "no usable data", and a DOM export without any response says so.
 
 ### 2026-11-17
