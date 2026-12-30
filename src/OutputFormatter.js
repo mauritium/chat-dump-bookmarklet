@@ -73,7 +73,7 @@ export function buildNotice(info) {
 	const label = t('notice_label')
 	if (info.source === 'dom') {
 		const reason = info.reason ? t('notice_dom_reason', { reason: info.reason }) : ''
-		return { label, text: t('notice_dom', { reason }), items: [] }
+		return { label, text: t('notice_dom', { reason }), items: info.warnings || [] }
 	}
 	const stats = { pages: (info.stats && info.stats.pages) || 1, messages: (info.stats && info.stats.messages) || 0 }
 	if (info.warnings && info.warnings.length) {

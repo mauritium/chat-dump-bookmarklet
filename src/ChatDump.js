@@ -69,6 +69,9 @@ export async function run() {
 		if (rawConversations.length === 0) {
 			throw new Error(t('no_conversations'))
 		}
+		if (info.source === 'dom' && !rawConversations.some((c) => c.role === 'RESPONSE')) {
+			info.warnings.push('No responses were found on the page; only the prompts were exported.')
+		}
 
 		info.exportedAt = exportedAt
 

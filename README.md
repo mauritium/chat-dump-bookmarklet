@@ -14,7 +14,7 @@ ChatDump therefore extracts the conversation from each platform's own **same-ori
 
 | Platform | Primary extraction | What you get |
 | --- | --- | --- |
-| **Claude** | `/api/organizations/{org}/chat_conversations/{uuid}` (org UUID from the `lastActiveOrg` cookie, `/api/organizations` fallback) | Every turn, prompt attachments **with their extracted text content**, artifact sources as fenced code blocks, tool-use markers |
+| **Claude** | `/api/organizations/{org}/chat_conversations/{uuid}` (org UUID from the `lastActiveOrg` cookie, `/api/organizations` fallback; for incognito chats, both UUIDs come from the requests the page has made) | Every turn, prompt attachments **with their extracted text content**, artifact sources as fenced code blocks, tool-use markers |
 | **ChatGPT** | `/backend-api/conversations/{uuid}`, page by page, with `/backend-api/conversation/{uuid}` as fallback (bearer token from `/api/auth/session`) | Every turn of the active branch with a completeness check, only what the chat window shows, attachments, citations as links, models and timestamps |
 | **Gemini** | `batchexecute` RPC `hNvQHb` (auth token from `WIZ_global_data`) | All turns via cursor pagination, the regenerated draft actually continued (parent-pointer match), attachment file names |
 
@@ -229,15 +229,22 @@ Manual checks to run in a signed-in browser before relying on an export (the aut
 2. ChatGPT, a conversation with web citations: links appear instead of citation markup. Repeat with an old conversation with citations.
 3. ChatGPT, an edited prompt or regenerated answer: only the active version appears and no "alternate versions" warning is raised unexpectedly (or it is raised and the text is plausible).
 4. Block the API (DevTools → Network → block `/backend-api/`) and run again: the DOM fallback appears with the amber toast and the "INCOMPLETE EXPORT RISK" notice.
-5. Claude, a conversation with an artifact, an attachment and edits: content, `Model`, `Created` and `Completed` look right; compare the visible branch with the export.
-6. Open the saved `.html` with a title and attachment name containing `<`/`"` characters: they show as text.
-7. Click the bookmark on a look-alike host or an `http://` page: the "Unsupported chat engine" toast appears and the Network tab shows no request.
-8. After dismissing the toast or running it twice, `chrome://blob-internals` (Chromium) shows the earlier Blob URLs released after ~30 s.
-9. Safari (macOS and iOS): paste the file into a new bookmark's URL field, open a conversation and click it; the toast must appear without a console error. Repeat in Firefox and a Chromium browser.
+5. Claude, an incognito chat (`/new?incognito`): the export has every turn and no export notice. Repeat with the API blocked: the DOM fallback contains prompts and responses.
+6. Claude, a conversation with an artifact, an attachment and edits: content, `Model`, `Created` and `Completed` look right; compare the visible branch with the export.
+7. Open the saved `.html` with a title and attachment name containing `<`/`"` characters: they show as text.
+8. Click the bookmark on a look-alike host or an `http://` page: the "Unsupported chat engine" toast appears and the Network tab shows no request.
+9. After dismissing the toast or running it twice, `chrome://blob-internals` (Chromium) shows the earlier Blob URLs released after ~30 s.
+10. Safari (macOS and iOS): paste the file into a new bookmark's URL field, open a conversation and click it; the toast must appear without a console error. Repeat in Firefox and a Chromium browser.
 
 ## Changelog
 
 The dated entries describe changes made in the fork [mauritium/chat-dump-bookmarklet](https://github.com/mauritium/chat-dump-bookmarklet) after v1.4.0. They have no version numbers, which remain for the upstream project to assign; the package version `1.4.0+mauritium.1` marks the fork with semver build metadata on the upstream base.
+
+### 2026-12-30
+
+- **Claude incognito chats:** these pages have no conversation UUID in the URL (`/new?incognito`), so the API was never queried. The UUID is now taken from the requests the page has made, and the retrieved conversation is used only if it contains the prompts visible on the page.
+- **Claude DOM fallback:** claude.ai changed the markup of responses, so the fallback exported only the prompts. It now recognizes the current response, tool status, and code block elements as well as the older ones.
+- **Export notice:** a failed Claude API retrieval is reported with its reason instead of "no usable data", and a DOM export without any response says so.
 
 ### 2026-11-17
 

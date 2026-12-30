@@ -5,6 +5,7 @@ import { apiGet, marker as _marker, fence as _fence } from '../RemoteUtils.js'
 import { toIso, latestIso, modelId, unique } from '../Metadata.js'
 
 const CONVERSATION_PATH = /\/chat\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
+const CONVERSATION_REQUEST = /^\/api\/organizations\/([0-9a-f-]{36})\/chat_conversations\/([0-9a-f-]{36})(?:\/|$)/i
 
 /**
  * Reads the active organization UUID from the claude.ai cookies, if present.
@@ -13,6 +14,111 @@ const CONVERSATION_PATH = /\/chat\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 function _orgFromCookie() {
 	const match = document.cookie.match(/(?:^|;\s*)lastActiveOrg=([0-9a-f-]{36})/i)
 	return match ? match[1] : null
+}
+
+/**
+ * Fetches one conversation.
+ * @param {string} orgId - The organization UUID.
+ * @param {string} conversationId - The conversation UUID.
+ * @param {AbortSignal} [signal] - Cancellation signal.
+ * @returns {Promise<object|null>} The conversation, or null when it has no messages.
+ * @throws {Error} when the request fails; the message omits the path and its UUIDs.
+ */
+async function _fetchConversation(orgId, conversationId, signal) {
+	try {
+		const data = await apiGet(
+			`/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`,
+			undefined,
+			{ signal },
+		)
+		return data && Array.isArray(data.chat_messages) && data.chat_messages.length ? data : null
+	} catch (e) {
+		throw new Error(String(e.message).replace(/ \/\S+/, ''))
+	}
+}
+
+/**
+ * Fetches the conversation named in the page URL, trying each organization.
+ * @param {string} conversationId - The conversation UUID.
+ * @param {AbortSignal} [signal] - Cancellation signal.
+ * @returns {Promise<object|null>} The conversation, or null when it has no messages.
+ * @throws {Error} the last request error when every organization failed.
+ */
+async function _fetchByPath(conversationId, signal) {
+	const orgIds = []
+	const cookieOrg = _orgFromCookie()
+	if (cookieOrg) {
+		orgIds.push(cookieOrg)
+	}
+	try {
+		const orgs = await apiGet('/api/organizations', undefined, { signal })
+		for (const org of Array.isArray(orgs) ? orgs : []) {
+			if (org.uuid && !orgIds.includes(org.uuid)) {
+				orgIds.push(org.uuid)
+			}
+		}
+	} catch (e) {
+		// cookie-derived org may still work
+	}
+
+	let lastError = null
+	for (const orgId of orgIds) {
+		try {
+			return await _fetchConversation(orgId, conversationId, signal)
+		} catch (e) {
+			if (signal && signal.aborted) throw e
+			// wrong org for this conversation: try the next one
+			lastError = e
+		}
+	}
+	if (lastError) throw lastError
+	return null
+}
+
+/** Reduces text to its letters and digits, so Markdown source and rendered text compare equal. */
+const _letters = (text) => text.replace(/[^\p{L}\p{N}]/gu, '')
+
+/**
+ * True when every prompt paragraph visible on the page occurs in the
+ * conversation's human messages. Paragraphs are compared because code blocks
+ * have language labels on the page that the message text lacks.
+ * @param {object} data - The conversation from the API.
+ * @returns {boolean}
+ */
+function _matchesPage(data) {
+	const prompts = data.chat_messages.filter((m) => m.sender === 'human').map((m) => _letters(_humanMarkdown(m).markdown))
+	const visible = [...document.querySelectorAll('[data-testid="user-message"] p')].map((p) => _letters(p.textContent)).filter(Boolean)
+	return visible.length > 0 && visible.every((text) => prompts.some((prompt) => prompt.includes(text)))
+}
+
+/**
+ * Fetches the conversation of a page whose URL has no UUID, i.e., an incognito
+ * chat (/new?incognito). The UUIDs come from the requests the page has made,
+ * newest first. Those may belong to a chat opened earlier in the same tab, so
+ * a conversation is accepted only if it contains the visible prompts.
+ * @param {AbortSignal} [signal] - Cancellation signal.
+ * @returns {Promise<object|null>} The conversation.
+ * @throws {Error} when no request matches the page.
+ */
+async function _fetchByRequests(signal) {
+	const seen = new Map()
+	for (const entry of performance.getEntriesByType('resource').reverse()) {
+		const url = new URL(entry.name, window.location.href)
+		const match = url.origin === window.location.origin && url.pathname.match(CONVERSATION_REQUEST)
+		if (match && !seen.has(match[2])) seen.set(match[2], match[1])
+	}
+	let reason = 'no conversation ID in the page URL or its requests'
+	for (const conversationId of seen.keys()) {
+		try {
+			const data = await _fetchConversation(seen.get(conversationId), conversationId, signal)
+			if (data && _matchesPage(data)) return data
+			reason = 'the conversations found do not match the page'
+		} catch (e) {
+			if (signal && signal.aborted) throw e
+			reason = e.message
+		}
+	}
+	throw new Error(reason)
 }
 
 /**
@@ -122,16 +228,25 @@ function _domAttachments(node) {
 }
 
 /**
+ * Replaces each code block widget (copy button, language label, scroller) by
+ * its bare <pre>; the language stays in the class of the inner <code>.
+ * @param {Element} node - The message element, modified in place.
+ */
+function _unwrapCode(node) {
+	node.querySelectorAll('[data-not-prose] pre').forEach((pre) => pre.closest('[data-not-prose]').replaceWith(pre))
+}
+
+/**
  * Builds the content container for a DOM response node: keeps the
  * .standard-markdown blocks and interleaves one-line markers for artifact
  * cards and tool-status chips, in document order. Falls back to the whole
  * node when no markdown blocks are present (older DOM).
- * @param {Element} node - The .font-claude-response element.
+ * @param {Element} node - The response element.
  * @returns {Element} A detached container with the response content.
  */
 function _domResponseContent(node) {
 	const doc = node.ownerDocument
-	const pieces = node.querySelectorAll('.standard-markdown, [class*="artifact-block-cell"], button[class*="group/status"]')
+	const pieces = node.querySelectorAll('.standard-markdown, [class*="artifact-block-cell"], button[class*="group/status"], [data-testid="TurnStatus"]')
 	if (!pieces.length) {
 		return node
 	}
@@ -157,6 +272,11 @@ function _domResponseContent(node) {
 		if (el.classList.contains('standard-markdown')) {
 			container.appendChild(el)
 			lastMarker = ''
+		} else if (el.getAttribute('data-testid') === 'TurnStatus') {
+			// First row only: action and subject, e.g., "Loaded skill" "house-style"
+			const row = el.querySelector('.cds-row-line') || el
+			const labels = [...row.querySelectorAll('.cds-row-truncate')].map((l) => l.textContent.trim()).filter(Boolean)
+			if (labels.length) addMarker(_marker(t('tool'), labels.join(' ')))
 		} else if (el.tagName === 'BUTTON') {
 			const label = el.querySelector('[class*="truncate"]') || el
 			addMarker(_marker(t('tool'), label.textContent || ''))
@@ -180,9 +300,10 @@ const ClaudeParser = {
 	/**
 	 * API-based extraction. claude.ai virtualizes the message list (only the
 	 * last ~12 messages exist in the DOM), so a complete export is only
-	 * possible through the same-origin conversation API. Returns null when the
-	 * conversation UUID or the API is unavailable (test harnesses, logged-out
-	 * pages, endpoint changes), letting ChatDump fall back to DOM parsing.
+	 * possible through the same-origin conversation API. Returns null or throws
+	 * when the conversation UUID or the API is unavailable (test harnesses,
+	 * logged-out pages, endpoint changes), letting ChatDump fall back to DOM
+	 * parsing; the error message becomes the reason in the export notice.
 	 * @returns {Promise<RemoteConversation|null>}
 	 */
 	parseRemote: async (context) => {
@@ -191,42 +312,8 @@ const ClaudeParser = {
 			return null
 		}
 		const pathMatch = window.location.pathname.match(CONVERSATION_PATH)
-		if (!pathMatch) {
-			return null
-		}
-		const conversationId = pathMatch[1]
-
-		const orgIds = []
-		const cookieOrg = _orgFromCookie()
-		if (cookieOrg) {
-			orgIds.push(cookieOrg)
-		}
-		try {
-			const orgs = await apiGet('/api/organizations', undefined, { signal })
-			for (const org of Array.isArray(orgs) ? orgs : []) {
-				if (org.uuid && !orgIds.includes(org.uuid)) {
-					orgIds.push(org.uuid)
-				}
-			}
-		} catch (e) {
-			// cookie-derived org may still work
-		}
-
-		let data = null
-		for (const orgId of orgIds) {
-			try {
-				data = await apiGet(
-					`/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`,
-					undefined,
-					{ signal },
-				)
-				break
-			} catch (e) {
-				if (signal && signal.aborted) throw e
-				// wrong org for this conversation: try the next one
-			}
-		}
-		if (!data || !Array.isArray(data.chat_messages) || !data.chat_messages.length) {
+		const data = pathMatch ? await _fetchByPath(pathMatch[1], signal) : await _fetchByRequests(signal)
+		if (!data) {
 			return null
 		}
 
@@ -254,11 +341,12 @@ const ClaudeParser = {
 		const conversations = []
 
 		// Select both user messages and Claude responses in a single query to preserve DOM order
-		const selector = '[data-testid="user-message"], [data-is-streaming] > .font-claude-response'
+		const selector = '[data-testid="user-message"], [data-testid="assistant-message"], [data-is-streaming]'
 		let promptNum = 0
 		let responseNum = 0
 
 		body.querySelectorAll(selector).forEach((n) => {
+			_unwrapCode(n)
 			if (n.getAttribute('data-testid') === 'user-message') {
 				conversations.push(
 					createConversationItem({
@@ -276,7 +364,8 @@ const ClaudeParser = {
 					createConversationItem({
 						role: 'RESPONSE',
 						num: ++responseNum,
-						content: _domResponseContent(n),
+						// Older pages: the response is a child of the streaming container
+						content: _domResponseContent(n.querySelector(':scope > .font-claude-response') || n),
 					}),
 				)
 			}
