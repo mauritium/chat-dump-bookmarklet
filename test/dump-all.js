@@ -1,5 +1,7 @@
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
+
+mkdirSync('/tmp/chatdump-out', { recursive: true })
 
 for (const file of readdirSync('.').filter(f => /^(chatgpt|gemini|claude)-\d+\.html$/.test(f)).sort()) {
   const url = file.startsWith('chatgpt') ? 'https://chatgpt.com/c/x' : file.startsWith('gemini') ? 'https://gemini.google.com/app/x' : 'https://claude.ai/chat/x'

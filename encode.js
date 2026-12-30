@@ -6,7 +6,7 @@
  * the build failed there with "Unexpected token '{'"), %, # (fragment start),
  * < and > (HTML embedding), and control characters including newlines. Quotes,
  * backslashes, braces and brackets stay raw, which Firefox, Chromium and Safari
- * accept in bookmark URLs; encodeURI would escape them and add ~14KB to the
+ * accept in bookmark URLs; encodeURI would escape them and add ~10KB to the
  * 62KB budget. The source is expected
  * to be ASCII (esbuild escapes non-ASCII as \uXXXX); any other character is
  * encoded as UTF-8.
