@@ -253,6 +253,7 @@ The dated entries describe changes made in the fork [mauritium/chat-dump-bookmar
 ### 2026-12-30
 
 - **Audit:** `npm audit fix` updated `parse5` to 8.1.1 (GHSA-wp8c-jm64-5g84, development dependency via jsdom).
+- **Dependencies:** `turndown` updated to 7.2.5, which assembles its output in a list instead of one growing string, and the indirect dependencies updated within their declared ranges. `jsdom` stays at 29.1.1 because version 31 no longer supports Node 20.
 - **Claude incognito chats:** these pages have no conversation UUID in the URL (`/new?incognito`), so the API was never queried. The UUID is now taken from the requests the page has made, and the retrieved conversation is used only if it contains the prompts visible on the page.
 - **Claude DOM fallback:** claude.ai changed the markup of responses, so the fallback exported only the prompts. It now recognizes the current response, tool status, and code block elements as well as the older ones.
 - **Turn metadata:** the line under each turn omits values that are not recorded instead of printing `unknown`, and combines equal times into one entry.
