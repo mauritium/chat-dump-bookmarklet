@@ -24,12 +24,12 @@ Model *thinking* / hidden system messages are excluded on all platforms by desig
 
 Exports from the ChatGPT API and from the DOM fallback contain an **Export notice** in all three formats. When the export is not verified complete, the toast also turns amber and says so. Claude and Gemini API exports have no notice.
 
-- **DOM fallback:** the notice always reads "INCOMPLETE EXPORT RISK" and gives the reason the API retrieval failed.
+- **DOM fallback:** the notice always reads "INCOMPLETE EXPORT RISK" and gives the reason the API retrieval failed. It also says so if no responses were found on the page.
 - **ChatGPT API:** the notice states how many pages and messages were read and that the start of the conversation was reached. If retrieval found problems, such as missing pages, a safety limit on pages or messages, or an unclear active branch, the notice reads "POSSIBLY INCOMPLETE" and lists them. If the active branch cannot be determined at all, ChatDump uses the DOM fallback instead of guessing.
 
 Each request is canceled after 30 s and the whole retrieval after 90 s; either timeout leads to the DOM fallback.
 
-The **DOM fallback** still works on every platform (and is what the offline test harness exercises): it clones `document.body`, extracts turns with platform-specific selectors, strips UI chrome (buttons, screen-reader labels, copy-code decorations), and preserves attachments and artifact/tool chips as inline markers.
+The **DOM fallback** exists for every platform: it clones `document.body`, extracts turns with platform-specific selectors, strips UI chrome (buttons, screen-reader labels, copy-code decorations), and preserves attachments and artifact/tool chips as inline markers.
 
 ## Export anatomy
 
@@ -40,7 +40,7 @@ Every format shares the same scaffolding:
 - **Header details** — `Models:` lists the models that wrote the responses, as identifiers recorded by the platform, which can differ from the model names shown in the app. `Conversation default model:` follows when it is not among them, and `Exported:` gives the export time (ISO 8601 UTC).
 - **Export notice** — see [Export notice](#export-notice).
 - **H2** — one per turn: `Human Prompt {n}` / `LLM Response {n}` (localized).
-- **Turn metadata** — in ChatGPT and Claude API exports, a line under each H2: `Created` (original message time, ISO 8601 UTC) for prompts; `Created`, `Model`, `Completed`, and `Last updated` for responses. Values the platform does not record are left out, and equal times are combined, e.g., `Created / Completed / Last updated: …`. For Claude, `Completed` is when the response finished. ChatGPT records no completion time, and `Last updated` shows when the record was last modified. If no response names its model, as in Claude incognito chats, the header says `Models: unknown`.
+- **Turn metadata** — in ChatGPT and Claude API exports, a line under each H2: `Created` (original message time, ISO 8601 UTC) for prompts; `Created`, `Model`, `Completed`, and `Last updated` for responses. Values the platform does not record are left out, and equal times are combined, e.g., `Created / Completed / Last updated: …`. For Claude, `Completed` is when the response finished. ChatGPT records no completion time, and `Last updated` shows when the record was last modified. If no response names its model, as in Claude incognito chats, the header says `Models: unknown`. A turn for which nothing is recorded has no such line.
 - **Turn content** — headings authored by the LLM are demoted to start at H3 (relative hierarchy preserved, fenced code untouched), so they never collide with the turn scaffolding.
 - **Markers** — one-liners for non-text events: `> [Attachments: ...]`, `> [Artifact: title]` (followed by its source when available), `> [Tool: ...]`.
 
@@ -64,7 +64,7 @@ An element that ChatDump does not know is exported as the plain text ChatGPT pro
 
 UI strings and export labels are localized in the 10 most spoken languages — English, Mandarin Chinese (`zh`), Hindi (`hi`), Spanish (`es`), French (`fr`), Arabic (`ar`), Bengali (`bn`), Portuguese (`pt`), Russian (`ru`), Urdu (`ur`) — plus Italian (`it`), with RTL layout for Arabic and Urdu.
 
-All eleven tables together do not fit the bookmarklet size limit, so each bookmarklet contains English plus at most one other language. The committed `dist/chatdump.bookmarklet.js` is English only. `npm run release` writes one bookmarklet per language to `release/chatdump.<lang>.bookmarklet.js` (not committed); each contains English and that language and chooses between them by the browser language. Strings added since 1.4.0 (export notice, toast warning, metadata labels, and unresolved-citation note) exist only in English and appear in English in every language.
+All eleven tables together do not fit the bookmarklet size limit, so `npm run release` builds each bookmarklet with English and one other language. The committed `dist/chatdump.bookmarklet.js` is English only. `npm run release` writes one bookmarklet per language to `release/chatdump.<lang>.bookmarklet.js` (not committed); each contains English and that language and chooses between them by the browser language. Strings added since 1.4.0 (export notice and its warnings, toast warning, metadata labels, and unresolved-citation note) exist only in English and appear in English in every language.
 
 ## Installation
 
@@ -76,7 +76,7 @@ The bookmarklet runs only on `https://` pages of exactly `chatgpt.com`, `www.cha
 
 > **Heads up!** As with any bookmarklet, review the source before installing it. `npm run verify` rebuilds from the pinned source and lockfile and fails unless `dist/` matches byte for byte.
 
-> **Embedding the bookmarklet in HTML.** Spaces, `%`, `#`, `<`, `>`, and control characters are percent-encoded. Quotes, backslashes, braces, and brackets stay raw, because escaping them as `encodeURI` does would add about 14KB. Spaces must be encoded because Safari silently drops raw spaces from a pasted `javascript:` URL, which breaks the code with `SyntaxError: Unexpected token '{'`. The file can be pasted into the bookmark URL field as is; to embed it in an `href`, first escape `"` as `&quot;`.
+> **Embedding the bookmarklet in HTML.** Spaces, `%`, `#`, `<`, `>`, and control characters are percent-encoded. Quotes, backslashes, braces, and brackets stay raw, because escaping them as `encodeURI` does would add about 10KB. Spaces must be encoded because Safari silently drops raw spaces from a pasted `javascript:` URL, which breaks the code with `SyntaxError: Unexpected token '{'`. The file can be pasted into the bookmark URL field as is; to embed it in an `href`, first escape `"` as `&quot;`.
 
 ## Building from source
 
@@ -88,29 +88,29 @@ npm run build   # writes dist/chatdump.bookmarklet.js and prints its SHA-256
 npm run verify  # rebuilds in memory and fails if dist/ differs
 npm run release # one bookmarklet per language in release/ (not committed)
 npm test
-npm audit       # 0 vulnerabilities at the time of writing
+npm audit       # checks the dependencies for known vulnerabilities
 ```
 
-The build bundles and minifies with `esbuild` (evergreen-browser targets: the chat platforms themselves require nothing less), prefixes `javascript:void`, encodes (see `encode.js`), and writes `dist/chatdump.bookmarklet.js`. It **fails hard** if the encoded output exceeds the 62KB bookmarklet URL limit; current size is about 52KB for the English build and 53–54KB with a second language (`npm run release`), most of it Turndown and the message tables. To save space, the build keeps only English plus the requested language and stores the spaces in the message tables as `~`, which `t()` turns back into spaces (an encoded space takes 3 bytes, a `~` one). All dependency versions are pinned exactly. Only `turndown` and `turndown-plugin-gfm` are bundled; `esbuild` and `jsdom` are development dependencies.
+The build bundles and minifies with `esbuild` (evergreen-browser targets: the chat platforms themselves require nothing less), prefixes `javascript:void`, encodes (see `encode.js`), and writes `dist/chatdump.bookmarklet.js`. It **fails hard** if the encoded output exceeds the 62KB bookmarklet URL limit; current size is about 54KB for the English build and 55–56KB with a second language (`npm run release`), most of it Turndown and the message tables. To save space, the build keeps only English plus the requested language and stores the spaces in the message tables as `~`, which `t()` turns back into spaces (an encoded space takes 3 bytes, a `~` one). All dependency versions are pinned exactly. Only `turndown` and `turndown-plugin-gfm` are bundled; `esbuild` and `jsdom` are development dependencies.
 
 ## Development and testing
 
-Everything runs offline against fixtures — no live account needed.
+Everything runs offline against fixtures, saved pages, and mocked APIs; no live account is needed.
 
 **DOM fixtures.** Open a conversation, save the full page as HTML in the project root named `<platform>-<n>.html` (e.g. `claude-1.html`). These files are gitignored.
 
-**Regression tests** (`npm test`, Node's built-in test runner with `jsdom`) cover HTML injection; hardening (hosts, redirects, timeouts, Blob URLs); ChatGPT pagination, duplicates, cursors, branches, completeness, and visibility; markers; metadata; a Claude fixture; the encoding and the per-language builds; and the committed `dist/` bookmarklet, which is executed in jsdom and compared with a fresh build. The fixtures in `test/fixtures/` are synthetic. `chatgpt-paged-synthetic.json` is a paginated ChatGPT payload with invented content and `example.*` domains that mirrors the record shapes, `genui` citations, and metadata of real payloads; `claude-conversation.json` is a Claude payload.
+**Regression tests** (`npm test`, Node's built-in test runner with `jsdom`) cover HTML injection; hardening (hosts, redirects, timeouts, Blob URLs); ChatGPT pagination, duplicates, cursors, branches, completeness, and visibility; markers; metadata; a Claude fixture; Claude incognito chats and the Claude DOM fallback; the encoding and the per-language builds; and the committed `dist/` bookmarklet, which is executed in jsdom and compared with a fresh build. The fixtures in `test/fixtures/` are synthetic. `chatgpt-paged-synthetic.json` is a paginated ChatGPT payload with invented content and `example.*` domains that mirrors the record shapes, `genui` citations, and metadata of real payloads; `claude-conversation.json` is a Claude payload. The Claude page markup in `claude-incognito.test.mjs` follows the structure of a real page of December 2026.
 
 **Test harness** (`jsdom`-based, plain Node scripts; `npm test` also runs the three `remote-*` scripts):
 
 ```bash
 node test/verify.js         # real parsers against every HTML dump, prints extracted items
-node test/dump-all.js       # full pipeline, writes .md/.html/.txt exports to /tmp/chatdump-out/
+node test/dump-all.js       # full DOM pipeline, writes .md/.html/.txt exports to /tmp/chatdump-out/ (create it first)
 node test/ui-smoke.js       # toast UI (loading/error/export states) and filename generation
 node test/remote-claude.js  # Claude API path against a mocked fetch
 node test/remote-chatgpt.js # ChatGPT API path (session token, branch linearization) against a mocked fetch
 node test/remote-gemini.js  # Gemini batchexecute path (envelope, pagination, drafts) against a mocked fetch
-node test/e2e-dist.js       # decodes dist/ and executes the real bookmarklet against the dumps
+node test/e2e-dist.js       # decodes dist/ and executes it against chatgpt-2.html, gemini-2.html, and claude-2.html
 node test/meta-build.mjs    # per-module bundle size breakdown
 ```
 
@@ -132,7 +132,7 @@ When reverse-engineering a platform API, capture a HAR of the conversation page 
 index.js                     entry point: calls run()
 src/ChatDump.js              orchestrator: platform detection, remote-first extraction
                              with AbortController deadline, labeled DOM fallback, formatting, toast
-src/ParserFactory.js         hostname -> parser resolution
+src/ParserFactory.js         hostname -> parser resolution (HTTPS only)
 src/Parsers/*.js             per-platform ParserModule: parseRemote() (API) + parse() (DOM)
 src/RemoteUtils.js           apiFetch/apiGet (same-origin, no redirects, abortable), marker, fence
 src/ChatGPTApi.js            paginated retrieval, dedupe, active-branch resolution, warnings
@@ -146,7 +146,7 @@ src/HTMLCleaner.js           tag/attribute sanitizer for DOM-sourced HTML export
 src/I18n.js                  locale tables (10 languages + Italian) and t()
 src/UIManager.js             toast UI (loading / export / copied / error states)
 src/Utilities.js             filename slug/timestamp
-types.js                     JSDoc typedefs (ConversationItem, ParserModule)
+types.js                     JSDoc typedefs (ConversationItem, RemoteConversation, ExportInfo, ParserModule)
 bundle.js                    esbuild bundle, keeping English plus the requested languages
 build.js                     writes dist/ (--release: release/, --check: compares with dist/)
 encode.js                    javascript: URL encoding
@@ -161,17 +161,22 @@ Create `src/Parsers/NewPlatformParser.js` exporting a `ParserModule`:
 ```javascript
 import '../../types.js'
 import { createConversationItem } from '../ConversationProcessor.js'
+import { apiGet } from '../RemoteUtils.js'
 
 /** @type {ParserModule} */
 const NewPlatformParser = {
     name: 'newplatform',
-    matches: (hostname) => hostname.includes('chat.newplatform.com'),
+    // Exact hostnames: a substring match would accept look-alike hosts
+    hosts: ['chat.newplatform.com'],
+    matches: (hostname) => NewPlatformParser.hosts.includes(hostname),
 
     // Optional but strongly recommended: extract through the platform's own
     // same-origin API, so virtualized/unloaded turns are not lost. Return null
-    // (or throw) to fall back to the DOM parser.
-    parseRemote: async () => {
-        const data = await (await fetch('/api/conversation/current')).json()
+    // (or throw) to fall back to the DOM parser; the error message becomes the
+    // reason in the export notice. apiGet stays on the page origin, and passing
+    // the signal lets the overall deadline cancel the request.
+    parseRemote: async (context) => {
+        const data = await apiGet('/api/conversation/current', undefined, { signal: context && context.signal })
         const items = data.messages.map((m, i) =>
             createConversationItem({
                 role: m.role === 'user' ? 'PROMPT' : 'RESPONSE',
@@ -218,17 +223,22 @@ Known limitations:
 - ChatGPT's paginated conversation API is undocumented and can change at any time. ChatDump's use of it is based on a community write-up ([discussion 204601](https://github.com/orgs/community/discussions/204601#discussioncomment-18431658)) and a synthetic test fixture, and the way it requests older pages has not been confirmed against a live account.
 - For edited prompts and regenerated answers in ChatGPT, ChatDump reports the alternate versions it detects, but it cannot verify a choice of version that the server made without marking it.
 - The rule that decides which ChatGPT messages the chat window shows is derived from real conversations. A future change by ChatGPT could hide an answer or show working notes; the rule is `_isShownByDefault` in `src/Parsers/ChatGPTParser.js`.
-- Claude and Gemini retrieval is unchanged since 1.4.0: it has no pagination, completeness check, independent check of the active branch, or citation conversion, and edited or regenerated Claude conversations were not verified against real ones. Claude exports include extracted attachment text and artifact sources and may therefore contain much more sensitive material than the visible chat.
+- Claude and Gemini API retrieval has no completeness check and no citation conversion, and these exports have no notice that says so.
+- Claude conversations are read in one request, and every message the API returns is exported in the order received. ChatDump does not select the active branch, and conversations with edited prompts or regenerated answers were not verified against real ones.
+- Gemini conversations are read page by page. If a later page cannot be read, the export contains only the turns read so far, without a warning, unless the open page holds more turns; then the DOM fallback is used. Gemini exports have no turn metadata.
+- For a Claude incognito chat, ChatDump finds the conversation through the browser's list of requests the page has made. Browsers limit the length of that list, so the conversation may no longer be in it if the tab has been in use for long; ChatDump then uses the DOM fallback.
+- The Claude DOM fallback was adapted to the page markup of December 2026 from a page without artifacts or attachments, so whether it still marks those has not been verified.
+- Claude exports include extracted attachment text and artifact sources and may therefore contain much more sensitive material than the visible chat.
 - Strings added since 1.4.0 are English only (see [Localization](#localization)).
 - HTML output is a fragment without a Content-Security-Policy wrapper, so escaping is its only security control. How raw HTML and links in Markdown output are rendered depends on the receiving application.
-- Each bookmarklet uses 52–54KB of the 63,488-byte (62KB) budget, so only English plus one other language fits. The space encoding required by Safari is based on reproducing the reported error in JavaScriptCore (see the 2026-10-04 changelog entry), is covered by a test that asserts the file contains no raw whitespace, and was confirmed by hand in Safari 17.
+- Each bookmarklet uses 54–56KB of the 63,488-byte (62KB) budget; with all eleven languages it would need about 66KB. The space encoding required by Safari is based on reproducing the reported error in JavaScriptCore (see the 2026-10-04 changelog entry), is covered by a test that asserts the file contains no raw whitespace, and was confirmed by hand in Safari 17.
 
 Manual checks to run in a signed-in browser before relying on an export (the automated tests use mocked APIs only):
 
 1. ChatGPT, a conversation longer than 100 turns: the export notice reports several pages and "start of the conversation was reached"; first and last turn match the page; in DevTools → Network the requests go to `/backend-api/conversations/{id}?...&before=...` and nothing leaves `chatgpt.com`.
 2. ChatGPT, a conversation with web citations: links appear instead of citation markup. Repeat with an old conversation with citations.
 3. ChatGPT, an edited prompt or regenerated answer: only the active version appears and no "alternate versions" warning is raised unexpectedly (or it is raised and the text is plausible).
-4. Block the API (DevTools → Network → block `/backend-api/`) and run again: the DOM fallback appears with the amber toast and the "INCOMPLETE EXPORT RISK" notice.
+4. ChatGPT, API blocked (DevTools → Network → block `/backend-api/`): the DOM fallback appears with the amber toast and the "INCOMPLETE EXPORT RISK" notice.
 5. Claude, an incognito chat (`/new?incognito`): the export has every turn and no export notice. Repeat with the API blocked: the DOM fallback contains prompts and responses.
 6. Claude, a conversation with an artifact, an attachment and edits: content, `Model`, `Created` and `Completed` look right; compare the visible branch with the export.
 7. Open the saved `.html` with a title and attachment name containing `<`/`"` characters: they show as text.
